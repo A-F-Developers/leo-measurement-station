@@ -1,0 +1,4 @@
+[submodule "components/meteo"]
+	path = components/meteo
+	url = git@github.com:BlastNeos/tesis-sensor-node.git
+	branch = integration/meteo-stack
