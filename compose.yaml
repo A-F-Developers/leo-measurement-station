@@ -45,6 +45,30 @@ services:
       retries: 5
       start_period: 10s
 
+  meteo_consumer:
+    build:
+      context: ./components/meteo
+      dockerfile: services/meteo_consumer/Dockerfile
+    restart: unless-stopped
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      MQTT_QOS: 1
+      MQTT_CLIENT_ID: meteo-consumer
+
+      METEO_DB_HOST: meteo_db
+      METEO_DB_PORT: 5432
+      METEO_DB_NAME: ${METEO_DB_NAME:-meteo_data}
+      METEO_DB_USER: ${METEO_DB_USER:-meteo_app}
+      METEO_DB_PASSWORD: ${METEO_DB_PASSWORD:-meteo_dev_password}
+
+    depends_on:
+      broker:
+        condition: service_healthy
+      meteo_db:
+        condition: service_healthy
+
 volumes:
   mosquitto_data:
   meteo_db_data:
