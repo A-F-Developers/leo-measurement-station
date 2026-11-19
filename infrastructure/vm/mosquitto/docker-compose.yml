@@ -1,0 +1,49 @@
+# Corre SOLO en la VM de la cátedra (IP pública en el .env, no se versiona) -- ver docs/adr/ADR-002-topologia-vm-catedra.md para el
+# porqué (RAM insuficiente ahí para la pila completa). El resto de los servicios
+# (DBs, consumer, backend, Grafana) sigue viviendo en el docker-compose.yml de
+# starlink-measurement-station, en la RPi5 -- no acá.
+#
+# `passwordfile` NO se versiona (ver .gitignore) -- generarlo antes del primer
+# `docker compose up`, instrucciones en docs/runbooks/CONNECTING.md.
+#
+# `.env` (en esta misma carpeta, NO versionado -- ver .env.example) debe traer
+# MQTT_HEALTHCHECK_USER/MQTT_HEALTHCHECK_PASSWORD: el healthcheck necesita
+# autenticarse igual que cualquier otro cliente, ahora que allow_anonymous es false.
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0.18
+    container_name: station-mosquitto
+    restart: unless-stopped
+    ports:
+      - "${MQTT_EXTERNAL_PORT:-5883}:1883"
+    environment:
+      MQTT_HEALTHCHECK_USER: ${MQTT_HEALTHCHECK_USER}
+      MQTT_HEALTHCHECK_PASSWORD: ${MQTT_HEALTHCHECK_PASSWORD}
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./passwordfile:/mosquitto/config/passwordfile:ro
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -u \"$$MQTT_HEALTHCHECK_USER\" -P \"$$MQTT_HEALTHCHECK_PASSWORD\" -t '$$SYS/#' -C 1 -i healthcheck || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    # networks: agregado 20/8/2026 para que ../vm-stack/ (consumer) resuelva
+    # este contenedor por nombre -- REQUIERE crear la red externa una sola
+    # vez ANTES de aplicar este archivo (`docker network create
+    # station-shared`), si no `docker compose up` va a fallar. Ver
+    # ../stack/docker-compose.yml y docs/adr/ADR-002-topologia-vm-catedra.md (enmienda). No
+    # aplicado todavía -- pendiente de confirmación de RAM (ver ADR).
+    networks:
+      - default
+      - station-shared
+
+volumes:
+  mosquitto_data:
+  mosquitto_log:
+
+networks:
+  station-shared:
+    external: true
