@@ -8,6 +8,9 @@ services:
 
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # Configuración opcional fuera del repo (bridge hacia la VM, ADR-002). Solo
+      # se cargan los *.conf; el .example versionado no afecta al broker.
+      - ./infrastructure/mosquitto/conf.d:/mosquitto/config/conf.d:ro
       - mosquitto_data:/mosquitto/data
 
     healthcheck:
@@ -98,7 +101,276 @@ services:
       broker:
         condition: service_healthy
 
+  # ---------------------------------------------------------------------------
+  # Componente Starlink (components/starlink, ADR-003)
+  # Productores por perfil: `mocks` (simuladores) o `real` (antena + OHMC).
+  # El resto de la pila Starlink corre siempre, igual que la meteorológica.
+  # ---------------------------------------------------------------------------
+
+  mock_starlink:
+    profiles:
+      - mocks
+
+    build:
+      context: ./components/starlink
+      dockerfile: Dockerfile
+    image: mock-starlink:dev
+    container_name: mock-starlink
+    restart: unless-stopped
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      STARLINK_NODE_ID: ${NODE_ID:-lit-cordoba-01}
+      CHAOS_PROFILE: ${CHAOS_PROFILE:-CALM}
+      TIME_WARP_FACTOR: ${TIME_WARP_FACTOR:-1}
+
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  # Extractor real: consulta la antena por gRPC (192.168.100.1:9200), así que
+  # necesita la red del host. Publica en el broker por el puerto publicado.
+  # Nunca junto con mock_starlink: los dos publican en el mismo tópico.
+  acquisition:
+    profiles:
+      - real
+
+    build:
+      context: ./components/starlink
+      dockerfile: Dockerfile.acquisition
+    image: starlink-acquisition:dev
+    container_name: starlink-acquisition
+    restart: unless-stopped
+    network_mode: host
+
+    environment:
+      MQTT_HOST: localhost
+      MQTT_PORT: ${MQTT_PORT:-1883}
+      STARLINK_NODE_ID: ${NODE_ID:-lit-cordoba-01}
+      DISH_GRPC_ADDR: ${DISH_GRPC_ADDR:-192.168.100.1:9200}
+      POLL_INTERVAL_S: ${STARLINK_POLL_INTERVAL_S:-60}
+
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  starlink_db:
+    image: timescale/timescaledb:2.17.2-pg16
+    container_name: starlink-health-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${STARLINK_DB_NAME:-starlink_health}
+      POSTGRES_USER: ${STARLINK_DB_USER:-starlink_app}
+      POSTGRES_PASSWORD: ${STARLINK_DB_PASSWORD:-starlink_dev_password}
+
+    volumes:
+      - starlink_db_data:/var/lib/postgresql/data
+      - ./components/starlink/services/db/init_starlink_health.sql:/docker-entrypoint-initdb.d/init_starlink_health.sql:ro
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${STARLINK_DB_USER:-starlink_app} -d ${STARLINK_DB_NAME:-starlink_health}"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Catálogo de nodos y sensores (PostgreSQL plano, sin series temporales).
+  station_config_db:
+    image: postgres:16.4-alpine
+    container_name: station-config-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${STATION_CONFIG_DB_NAME:-station_config}
+      POSTGRES_USER: ${STATION_CONFIG_DB_USER:-station_config_app}
+      POSTGRES_PASSWORD: ${STATION_CONFIG_DB_PASSWORD:-station_config_dev_password}
+
+    volumes:
+      - station_config_db_data:/var/lib/postgresql/data
+      - ./components/starlink/services/db/init_station_config.sql:/docker-entrypoint-initdb.d/init_station_config.sql:ro
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${STATION_CONFIG_DB_USER:-station_config_app} -d ${STATION_CONFIG_DB_NAME:-station_config}"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Consumer del dominio de red (ADR-001): starlink/metrics/+ → starlink_health.
+  starlink_consumer:
+    build:
+      context: ./components/starlink
+      dockerfile: Dockerfile.consumer
+    image: starlink-consumer:dev
+    container_name: starlink-consumer
+    restart: unless-stopped
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      STARLINK_DB_HOST: starlink_db
+      STARLINK_DB_PORT: 5432
+      STARLINK_DB_NAME: ${STARLINK_DB_NAME:-starlink_health}
+      STARLINK_DB_USER: ${STARLINK_DB_USER:-starlink_app}
+      STARLINK_DB_PASSWORD: ${STARLINK_DB_PASSWORD:-starlink_dev_password}
+
+    depends_on:
+      broker:
+        condition: service_healthy
+      starlink_db:
+        condition: service_healthy
+
+  # API REST de consulta (FastAPI). Ve las dos bases: /health informa ambas.
+  backend:
+    build:
+      context: ./components/starlink
+      dockerfile: Dockerfile.backend
+    image: starlink-backend:dev
+    container_name: starlink-backend
+    restart: unless-stopped
+
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      STARLINK_DB_HOST: starlink_db
+      STARLINK_DB_PORT: 5432
+      STARLINK_DB_NAME: ${STARLINK_DB_NAME:-starlink_health}
+      STARLINK_DB_USER: ${STARLINK_DB_USER:-starlink_app}
+      STARLINK_DB_PASSWORD: ${STARLINK_DB_PASSWORD:-starlink_dev_password}
+      STATION_CONFIG_DB_HOST: station_config_db
+      STATION_CONFIG_DB_PORT: 5432
+      STATION_CONFIG_DB_NAME: ${STATION_CONFIG_DB_NAME:-station_config}
+      STATION_CONFIG_DB_USER: ${STATION_CONFIG_DB_USER:-station_config_app}
+      STATION_CONFIG_DB_PASSWORD: ${STATION_CONFIG_DB_PASSWORD:-station_config_dev_password}
+      METEO_DB_HOST: meteo_db
+      METEO_DB_PORT: 5432
+      METEO_DB_NAME: ${METEO_DB_NAME:-meteo_data}
+      METEO_DB_USER: ${METEO_DB_USER:-meteo_app}
+      METEO_DB_PASSWORD: ${METEO_DB_PASSWORD:-meteo_dev_password}
+      BACKEND_API_KEY: ${BACKEND_API_KEY:-change_me_backend_api_key_dev_only}
+      ENABLE_INGEST_ENDPOINT: ${ENABLE_INGEST_ENDPOINT:-false}
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=4)"
+        ]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 20s
+
+    depends_on:
+      broker:
+        condition: service_healthy
+      starlink_db:
+        condition: service_healthy
+      station_config_db:
+        condition: service_healthy
+      meteo_db:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # Visualización común: una sola instancia de Grafana con las dos bases
+  # ---------------------------------------------------------------------------
+
+  grafana:
+    image: grafana/grafana-oss:11.3.1
+    container_name: starlink-grafana
+    restart: unless-stopped
+
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana_dev_password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      STARLINK_DB_NAME: ${STARLINK_DB_NAME:-starlink_health}
+      STARLINK_DB_USER: ${STARLINK_DB_USER:-starlink_app}
+      STARLINK_DB_PASSWORD: ${STARLINK_DB_PASSWORD:-starlink_dev_password}
+      METEO_DB_NAME: ${METEO_DB_NAME:-meteo_data}
+      METEO_DB_USER: ${METEO_DB_USER:-meteo_app}
+      METEO_DB_PASSWORD: ${METEO_DB_PASSWORD:-meteo_dev_password}
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./components/starlink/services/grafana/dashboards:/var/lib/grafana/dashboards/starlink:ro
+      - ./components/meteo/infrastructure/grafana/provisioning/dashboards/json:/var/lib/grafana/dashboards/meteo:ro
+
+    depends_on:
+      starlink_db:
+        condition: service_healthy
+      meteo_db:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # Simuladores meteorológicos (components/meteo/mocks), para probar sin ESP32
+  # ni OHMC. Publican source=mock, así que conviven con los datos reales.
+  # ---------------------------------------------------------------------------
+
+  mock_bme280:
+    profiles:
+      - mocks
+
+    build:
+      context: ./components/meteo/mocks/bme280
+    image: mock-bme280:dev
+    restart: unless-stopped
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      NODE_ID: ${NODE_ID:-lit-cordoba-01}
+      SENSOR_UID: bme280-mock-01
+      PUBLISH_INTERVAL_SECONDS: ${METEO_MOCK_INTERVAL_SECONDS:-60}
+      TIME_WARP_FACTOR: 1
+
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  mock_open_meteo:
+    profiles:
+      - mocks
+
+    build:
+      context: ./components/meteo/mocks/open_meteo
+    image: mock-open-meteo:dev
+    restart: unless-stopped
+
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      NODE_ID: ${NODE_ID:-lit-cordoba-01}
+      PUBLISH_INTERVAL_SECONDS: ${OPEN_METEO_MOCK_INTERVAL_SECONDS:-900}
+      TIME_WARP_FACTOR: 1
+
+    depends_on:
+      broker:
+        condition: service_healthy
+
 volumes:
   mosquitto_data:
   meteo_db_data:
+  starlink_db_data:
+  station_config_db_data:
+  grafana_data:
 
