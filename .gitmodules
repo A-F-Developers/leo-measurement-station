@@ -2,3 +2,7 @@
 	path = components/meteo
 	url = git@github.com:BlastNeos/tesis-sensor-node.git
 	branch = integration/meteo-stack
+[submodule "components/starlink"]
+	path = components/starlink
+	url = https://github.com/AldanaPavetGarcia/starlink-measurement-station.git
+	branch = main

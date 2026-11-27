@@ -1,3 +1,9 @@
 .env
 .env.*
 !.env.example
+
+# Configuración local del broker (credenciales del bridge a la VM)
+infrastructure/mosquitto/conf.d/*.conf
+
+# Archivo de usuarios del broker de la VM
+infrastructure/vm/mosquitto/passwordfile

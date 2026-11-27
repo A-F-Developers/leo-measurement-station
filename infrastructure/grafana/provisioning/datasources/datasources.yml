@@ -1,0 +1,51 @@
+# Fuentes de datos de la Grafana común. Los uid son fijos porque los tableros los
+# referencian: starlink_health_db y meteo_data los usa el componente Starlink
+# (incluido "Correlación Red-Clima"); meteo-timescaledb, el tablero de Fede.
+apiVersion: 1
+
+datasources:
+  - name: starlink_health_db
+    uid: starlink_health_db
+    type: postgres
+    access: proxy
+    url: starlink_db:5432
+    database: ${STARLINK_DB_NAME}
+    user: ${STARLINK_DB_USER}
+    secureJsonData:
+      password: ${STARLINK_DB_PASSWORD}
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+    isDefault: true
+    editable: false
+
+  - name: meteo_data
+    uid: meteo_data
+    type: postgres
+    access: proxy
+    url: meteo_db:5432
+    database: ${METEO_DB_NAME}
+    user: ${METEO_DB_USER}
+    secureJsonData:
+      password: ${METEO_DB_PASSWORD}
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+    editable: false
+
+  - name: Meteo TimescaleDB
+    uid: meteo-timescaledb
+    type: postgres
+    access: proxy
+    url: meteo_db:5432
+    user: ${METEO_DB_USER}
+    secureJsonData:
+      password: ${METEO_DB_PASSWORD}
+    jsonData:
+      database: ${METEO_DB_NAME}
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+    editable: false

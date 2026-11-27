@@ -1,0 +1,23 @@
+# Tableros como código, tomados de cada componente (se montan desde los submódulos).
+apiVersion: 1
+
+providers:
+  - name: Starlink
+    orgId: 1
+    folder: Starlink
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards/starlink
+
+  - name: Meteorología
+    orgId: 1
+    folder: Meteorología
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards/meteo

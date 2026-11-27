@@ -1,0 +1,16 @@
+# Bridge del broker de la RPi5 hacia el broker compartido de la VM de la cátedra
+# (ADR-002). Copiar a bridge.conf en este mismo directorio (no se versiona) y
+# completar los datos reales. Mosquitto no admite variables de entorno en este
+# archivo, por eso las credenciales viven fuera del repositorio.
+#
+# Replica solo starlink/# hacia la VM (`out`): el broker local sigue siendo la
+# fuente de verdad para los consumers de la RPi5.
+
+connection vm-bridge
+address <IP-PUBLICA-VM>:<PUERTO-MQTT-VM>
+topic starlink/# out 1
+bridge_protocol_version mqttv50
+cleansession false
+notifications false
+remote_username CAMBIAR_USUARIO
+remote_password CAMBIAR_PASSWORD
