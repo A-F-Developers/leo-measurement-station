@@ -77,6 +77,8 @@ La migración desde la pila anterior, conservando los datos medidos desde agosto
   [ESP32 por WiFi/MQTT](docs/runbooks/ESP32_WIFI_MQTT.md),
   [pantalla DSI de la RPi5](docs/runbooks/RPI5_PANTALLA_DSI.md),
   [checklist de integración](docs/runbooks/INTEGRATION_CHECKLIST.md).
+- Parche temporal en la RPi5: [IP secundaria para el ESP32](infrastructure/rpi5/esp32-ip-legacy/README.md)
+  (mientras el firmware tenga escrita la IP vieja de la RPi5).
 - Especificaciones de cada subsistema (SRS, ADR, DER, API, plan de pruebas): en el `docs/` de cada
   submódulo.
 
