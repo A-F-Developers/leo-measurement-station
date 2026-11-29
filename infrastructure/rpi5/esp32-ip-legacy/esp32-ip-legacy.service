@@ -1,0 +1,8 @@
+[Unit]
+Description=IP secundaria 172.18.147.188 para el ESP32 (parche temporal, ver el script)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/esp32-ip-legacy.sh

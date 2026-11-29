@@ -1,0 +1,9 @@
+[Unit]
+Description=Chequeo cada 2 min de la IP secundaria para el ESP32
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
