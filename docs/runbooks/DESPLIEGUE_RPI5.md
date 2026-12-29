@@ -35,7 +35,8 @@ Copiar desde `~/starlink-measurement-station/.env` los valores que ya están en 
 cambiarlos** (las contraseñas de las bases quedaron grabadas en los volúmenes):
 `STARLINK_DB_PASSWORD`, `STATION_CONFIG_DB_PASSWORD`, `BACKEND_API_KEY`,
 `GRAFANA_ADMIN_PASSWORD` y `STARLINK_NODE_ID` (en este repo se llama `NODE_ID`). Completar
-`OHMC_EMAIL` y `OHMC_PASSWORD`.
+`OHMC_API_TOKEN` con el token del panel del OHMC (o, si no hay token, `OHMC_EMAIL` y
+`OHMC_PASSWORD`).
 
 Copiar el bridge hacia la VM (no se versiona):
 
